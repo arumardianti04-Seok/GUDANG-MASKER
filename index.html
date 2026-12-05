@@ -1,169 +1,97 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GUDANG MASKER</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;font-family:Arial;background:#f1f5f9;color:#172033}
-header{background:#123b52;color:white;padding:22px}
-main{max-width:1000px;margin:auto;padding:16px}
-nav{display:flex;flex-wrap:wrap;gap:8px;margin:15px 0}
-button{background:#123b52;color:white;border:0;padding:12px;border-radius:8px;cursor:pointer}
-section,.card{background:white;padding:18px;border-radius:12px;margin:12px 0}
-input,select{width:100%;padding:12px;margin:7px 0;border:1px solid #ccd5df;border-radius:8px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.small{font-size:13px;color:#64748b}
-.item{padding:12px;border-bottom:1px solid #ddd}
-</style>
-</head>
-<body>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+  getDatabase,
+  ref,
+  push,
+  set,
+  onValue
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
-<header>
-<h1>GUDANG MASKER</h1>
-<p>Sistem Manajemen Gudang & Produksi</p>
-</header>
+const firebaseConfig = {
+  apiKey: "AIzaSyADNFwawOXp5d2FEAQ-Lu5M4C1qHBQFH4U",
+  authDomain: "gudang-masker-ac1c9.firebaseapp.com",
+  databaseURL: "https://gudang-masker-ac1c9-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "gudang-masker-ac1c9",
+  storageBucket: "gudang-masker-ac1c9.firebasestorage.app",
+  messagingSenderId: "141780892419",
+  appId: "1:141780892419:web:3a74d41cbab8e8c4ce0736",
+  measurementId: "G-704PLN5R7Y"
+};
 
-<main>
-<nav>
-<button onclick="page('home')">Dashboard</button>
-<button onclick="page('master')">Master Barang</button>
-<button onclick="page('operator')">Laporan Operator</button>
-<button onclick="page('admin')">Approval Admin</button>
-</nav>
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
 
-<div id="home">
-<div class="grid">
-<div class="card"><h3>Master Barang</h3><h2 id="count">0</h2></div>
-<div class="card"><h3>Laporan Pending</h3><h2>0</h2></div>
-</div>
-<section>
-<h2>Dashboard</h2>
-<p>Selamat datang di GUDANG MASKER.</p>
-<p class="small">Data master tersimpan pada browser perangkat ini.</p>
-</section>
-</div>
+window.page = function(id){
+  ['home','master','operator','admin'].forEach(x=>{
+    document.getElementById(x).hidden = x !== id;
+  });
+};
 
-<div id="master" hidden>
-<section>
-<h2>Tambah Master Barang</h2>
-<input id="kode" placeholder="Kode barang (BM/TT/BX/DB)">
-<input id="nama" placeholder="Nama barang">
-<select id="satuan">
-<option value="">Pilih satuan</option>
-<option>Roll</option>
-<option>Dus</option>
-<option>Pcs</option>
-<option>Ball</option>
-</select>
-<input id="stok" type="number" min="0" placeholder="Stok awal">
-<button onclick="addItem()">Simpan Barang</button>
-</section>
-<section>
-<h2>Daftar Barang</h2>
-<div id="items">Belum ada data.</div>
-</section>
-</div>
+window.addItem = async function(){
+  const kode = document.getElementById('kode').value.trim().toUpperCase();
+  const nama = document.getElementById('nama').value.trim();
+  const satuan = document.getElementById('satuan').value;
+  const stokInput = document.getElementById('stok').value;
+  const stok = Number(stokInput);
 
-<div id="operator" hidden>
-<section>
-<h2>Laporan Produksi</h2>
-<p>Form operator akan diaktifkan setelah database dan approval aman.</p>
-</section>
-</div>
+  if(!kode || !nama || !satuan || stokInput === '' || stok < 0){
+    alert('Lengkapi data barang dengan benar!');
+    return;
+  }
 
-<div id="admin" hidden>
-<section>
-<h2>Approval Admin</h2>
-<p>Pengeluaran stok harus diverifikasi admin sebelum stok berubah.</p>
-<p class="small">Approval belum diaktifkan.</p>
-</section>
-</div>
-</main>
+  try {
+    const dataRef = ref(db, 'masterBarang');
+    const snapshot = await new Promise(resolve => onValue(dataRef, resolve, { onlyOnce:true }));
+    const data = snapshot.val() || {};
 
-<script>
-function page(id){
-['home','master','operator','admin'].forEach(x=>{
-document.getElementById(x).hidden=x!==id;
+    if(Object.values(data).some(x => x.kode === kode)){
+      alert('Kode barang sudah ada!');
+      return;
+    }
+
+    const newRef = push(dataRef);
+    await set(newRef, {kode,nama,satuan,stok});
+
+    document.getElementById('kode').value='';
+    document.getElementById('nama').value='';
+    document.getElementById('satuan').value='';
+    document.getElementById('stok').value='';
+
+    alert('Barang berhasil disimpan ke Firebase!');
+  } catch(error) {
+    console.error(error);
+    alert('Gagal menyimpan. Periksa Rules dan koneksi Firebase.');
+  }
+};
+
+function tampilBarang(data){
+  const daftar = Object.values(data || {});
+  document.getElementById('count').textContent = daftar.length;
+  const items = document.getElementById('items');
+  items.innerHTML = '';
+
+  if(!daftar.length){
+    items.textContent='Belum ada data.';
+    return;
+  }
+
+  daftar.forEach(x=>{
+    const div=document.createElement('div');
+    div.className='item';
+    const strong=document.createElement('strong');
+    strong.textContent=x.kode+' - '+x.nama;
+    const p=document.createElement('p');
+    p.textContent='Stok: '+x.stok+' '+x.satuan;
+    div.append(strong,p);
+    items.appendChild(div);
+  });
+}
+
+onValue(ref(db,'masterBarang'), snapshot=>{
+  tampilBarang(snapshot.val());
+}, error=>{
+  console.error(error);
+  document.getElementById('status').textContent='Firebase belum dapat diakses.';
 });
-}
-
-function getData(){
-try{
-return JSON.parse(localStorage.getItem('barang')||'[]');
-}catch(e){
-return [];
-}
-}
-
-function addItem(){
-const kode=document.getElementById('kode').value.trim().toUpperCase();
-const nama=document.getElementById('nama').value.trim();
-const satuan=document.getElementById('satuan').value;
-const stokInput=document.getElementById('stok').value;
-const stok=Number(stokInput);
-
-if(!kode||!nama||!satuan||stokInput===''||!Number.isFinite(stok)||stok<0){
-alert('Lengkapi data barang dengan benar!');
-return;
-}
-
-let data=getData();
-
-if(data.some(x=>x.kode===kode)){
-alert('Kode barang sudah ada!');
-return;
-}
-
-data.push({kode,nama,satuan,stok});
-
-try{
-localStorage.setItem('barang',JSON.stringify(data));
-}catch(e){
-alert('Data tidak dapat disimpan di browser.');
-return;
-}
-
-document.getElementById('kode').value='';
-document.getElementById('nama').value='';
-document.getElementById('satuan').value='';
-document.getElementById('stok').value='';
-
-tampilBarang();
-alert('Barang berhasil disimpan!');
-}
-
-function tampilBarang(){
-const data=getData();
-document.getElementById('count').textContent=data.length;
-const items=document.getElementById('items');
-
-if(data.length===0){
-items.textContent='Belum ada data.';
-return;
-}
-
-items.innerHTML='';
-
-data.forEach(x=>{
-const div=document.createElement('div');
-div.className='item';
-
-const strong=document.createElement('strong');
-strong.textContent=x.kode+' - '+x.nama;
-
-const p=document.createElement('p');
-p.textContent='Stok: '+x.stok+' '+x.satuan;
-
-div.appendChild(strong);
-div.appendChild(p);
-items.appendChild(div);
-});
-}
-
-tampilBarang();
 </script>
-
-</body>
-</html>
