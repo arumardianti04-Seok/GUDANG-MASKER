@@ -10,7 +10,8 @@ body{margin:0;font-family:Arial;background:#f1f5f9;color:#172033}
 header{background:#123b52;color:white;padding:22px}
 main{max-width:1000px;margin:auto;padding:16px}
 nav{display:flex;flex-wrap:wrap;gap:8px;margin:15px 0}
-button{background:#123b52;color:white;border:0;padding:12px;border-radius:8px}
+button{background:#123b52;color:white;border:0;padding:12px;border-radius:8px;cursor:pointer}
+button:disabled{opacity:.5}
 section,.card{background:white;padding:18px;border-radius:12px;margin:12px 0}
 input,select{width:100%;padding:12px;margin:7px 0;border:1px solid #ccd5df;border-radius:8px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
@@ -18,10 +19,15 @@ input,select{width:100%;padding:12px;margin:7px 0;border:1px solid #ccd5df;borde
 </style>
 </head>
 <body>
+
 <header>
 <h1>GUDANG MASKER</h1>
 <p>Sistem Manajemen Gudang & Produksi</p>
+<p id="status">Belum login</p>
+<button id="loginBtn" onclick="loginGoogle()">Login dengan Google</button>
+<button id="logoutBtn" onclick="logoutGoogle()" hidden>Logout</button>
 </header>
+
 <main>
 <nav>
 <button onclick="page('home')">Dashboard</button>
@@ -48,76 +54,183 @@ input,select{width:100%;padding:12px;margin:7px 0;border:1px solid #ccd5df;borde
 <option>Roll</option><option>Dus</option><option>Pcs</option><option>Ball</option>
 </select>
 <input id="stok" type="number" min="0" placeholder="Stok awal">
-<button onclick="addItem()">Simpan Barang</button>
+<button id="saveBtn" onclick="addItem()" disabled>Simpan Barang</button>
 </section>
-<section><h2>Daftar Barang</h2><div id="items">Belum ada data.</div></section>
+<section><h2>Daftar Barang</h2><div id="items">Login untuk melihat data.</div></section>
 </div>
 
-<div id="operator"><section><h2>Laporan Operator</h2><p>Fitur sedang disiapkan.</p></section></div>
-<div id="admin" hidden><section><h2>Approval Admin</h2><p>Fitur sedang disiapkan.</p></section></div>
+<div id="operator" hidden>
+<section><h2>Laporan Operator</h2><p>Fitur sedang disiapkan.</p></section>
+</div>
+
+<div id="admin" hidden>
+<section><h2>Approval Admin</h2><p>Fitur sedang disiapkan.</p></section>
+</div>
 </main>
 
-<script>
-function page(id){
-['home','master','operator','admin'].forEach(x=>{
-document.getElementById(x).hidden=x!==id;
+<script type="module">
+import { initializeApp }
+from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+
+import {
+ getDatabase, ref, set, onValue, get
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js";
+
+import {
+ getAuth, GoogleAuthProvider, signInWithPopup,
+ signOut, onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+const firebaseConfig = {
+ apiKey: "AIzaSyADNFwawOXp5d2FEAQ-Lu5M4C1qHBQFH4U",
+ authDomain: "gudang-masker-ac1c9.firebaseapp.com",
+ databaseURL: "https://gudang-masker-ac1c9-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId: "gudang-masker-ac1c9",
+ storageBucket: "gudang-masker-ac1c9.firebasestorage.app",
+ messagingSenderId: "141780892419",
+ appId: "1:141780892419:web:3a74d41cbab8e8c4ce0736",
+ measurementId: "G-704PLN5R7Y"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const auth = getAuth(app);
+const provider = new GoogleAuthProvider();
+
+let unsubscribeData = null;
+let barang = {};
+
+window.page = function(id){
+ ['home','master','operator','admin'].forEach(x=>{
+  document.getElementById(x).hidden = x !== id;
+ });
+};
+
+window.loginGoogle = async function(){
+ try{
+  await signInWithPopup(auth,provider);
+ }catch(e){
+  alert("Login gagal: " + e.message);
+ }
+};
+
+window.logoutGoogle = async function(){
+ try{
+  await signOut(auth);
+ }catch(e){
+  alert("Logout gagal: " + e.message);
+ }
+};
+
+function renderBarang(){
+ const data = Object.values(barang);
+ document.getElementById("count").textContent = data.length;
+
+ const items = document.getElementById("items");
+ items.innerHTML = "";
+
+ if(!data.length){
+  items.textContent = "Belum ada data barang online.";
+  return;
+ }
+
+ data.forEach(x=>{
+  const div=document.createElement("div");
+  div.className="item";
+  div.textContent=x.kode+" - "+x.nama+" | "+x.stok+" "+x.satuan;
+  items.appendChild(div);
+ });
+}
+
+window.addItem = async function(){
+ if(!auth.currentUser){
+  alert("Login Google terlebih dahulu.");
+  return;
+ }
+
+ const kode=document.getElementById("kode").value.trim().toUpperCase();
+ const nama=document.getElementById("nama").value.trim();
+ const satuan=document.getElementById("satuan").value;
+ const input=document.getElementById("stok").value;
+ const stok=Number(input);
+
+ if(!kode||!nama||!satuan||input===""||!Number.isFinite(stok)||stok<0){
+  alert("Lengkapi data dengan benar!");
+  return;
+ }
+
+ if(/[.#$[\]/]/.test(kode)){
+  alert("Kode barang tidak boleh mengandung . # $ [ ] atau /");
+  return;
+ }
+
+ if(barang[kode]){
+  alert("Kode barang sudah ada!");
+  return;
+ }
+
+ try{
+  document.getElementById("saveBtn").disabled=true;
+
+  await set(ref(db,"masterBarang/"+kode),{
+   kode,nama,satuan,stok,
+   dibuatOleh:auth.currentUser.uid,
+   waktu:Date.now()
+  });
+
+  document.getElementById("kode").value="";
+  document.getElementById("nama").value="";
+  document.getElementById("satuan").value="";
+  document.getElementById("stok").value="";
+
+  alert("Barang berhasil disimpan online!");
+ }catch(e){
+  alert("Gagal menyimpan: "+e.message);
+ }finally{
+  document.getElementById("saveBtn").disabled=false;
+ }
+};
+
+onAuthStateChanged(auth,async user=>{
+ const status=document.getElementById("status");
+ const login=document.getElementById("loginBtn");
+ const logout=document.getElementById("logoutBtn");
+ const save=document.getElementById("saveBtn");
+
+ if(unsubscribeData){
+  unsubscribeData();
+  unsubscribeData=null;
+ }
+
+ if(!user){
+  status.textContent="Belum login";
+  login.hidden=false;
+  logout.hidden=true;
+  save.disabled=true;
+  barang={};
+  renderBarang();
+  document.getElementById("items").textContent="Login Google untuk mengakses database.";
+  return;
+ }
+
+ status.textContent="Login: "+user.email;
+ login.hidden=true;
+ logout.hidden=false;
+ save.disabled=false;
+
+ const dataRef=ref(db,"masterBarang");
+
+ unsubscribeData=onValue(dataRef,snapshot=>{
+  barang=snapshot.val()||{};
+  renderBarang();
+ },error=>{
+  alert("Tidak dapat membaca database: "+error.message);
+ });
 });
-}
 
-function getData(){
-return JSON.parse(localStorage.getItem('barang')||'[]');
-}
-
-function addItem(){
-let kode=document.getElementById('kode').value.trim().toUpperCase();
-let nama=document.getElementById('nama').value.trim();
-let satuan=document.getElementById('satuan').value;
-let input=document.getElementById('stok').value;
-let stok=Number(input);
-
-if(!kode||!nama||!satuan||input===''||stok<0){
-alert('Lengkapi data!');
-return;
-}
-
-let data=getData();
-if(data.some(x=>x.kode===kode)){
-alert('Kode sudah ada!');
-return;
-}
-
-data.push({kode,nama,satuan,stok});
-localStorage.setItem('barang',JSON.stringify(data));
-tampilBarang();
-alert('Barang tersimpan');
-
-document.getElementById('kode').value='';
-document.getElementById('nama').value='';
-document.getElementById('satuan').value='';
-document.getElementById('stok').value='';
-}
-
-function tampilBarang(){
-let data=getData();
-document.getElementById('count').textContent=data.length;
-let items=document.getElementById('items');
-items.innerHTML='';
-
-if(!data.length){
-items.textContent='Belum ada data.';
-return;
-}
-
-data.forEach(x=>{
-let div=document.createElement('div');
-div.className='item';
-div.textContent=x.kode+' - '+x.nama+' | '+x.stok+' '+x.satuan;
-items.appendChild(div);
+window.addEventListener("error",e=>{
+ console.error("Kesalahan aplikasi:",e.message);
 });
-}
-
-document.getElementById('operator').hidden=true;
-tampilBarang();
 </script>
 </body>
 </html>
